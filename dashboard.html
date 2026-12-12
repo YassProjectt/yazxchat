@@ -1,0 +1,176 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YazxChat - Dashboard</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at top,#173967,#080e1b 70%);font-family:Arial;color:white;min-height:100vh}
+header{padding:20px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ffffff15}
+.logo{font-weight:900;color:#82caff;font-size:23px}
+button{cursor:pointer;color:white}
+.glass{background:#ffffff0d;border:1px solid #ffffff20;backdrop-filter:blur(22px);border-radius:20px}
+main{max-width:750px;margin:30px auto;padding:15px}
+.profile{padding:20px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.muted{color:#9baec8;font-size:13px}
+.logout{background:#ffffff12;border:1px solid #ffffff25;padding:10px 15px;border-radius:12px}
+.search{padding:20px;margin-top:20px}
+input{width:100%;padding:15px;border:1px solid #ffffff25;border-radius:13px;background:#ffffff0c;color:white;outline:none}
+.action{padding:13px 18px;border:0;border-radius:12px;background:#2587ed;margin-top:10px}
+.result,.person{display:flex;align-items:center;gap:13px;padding:15px;margin-top:12px;background:#ffffff09;border-radius:15px}
+.avatar{width:45px;height:45px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#168cff,#8a5af2);font-weight:bold}
+.result button{margin-left:auto}
+.chats{margin-top:20px;padding:20px}
+.person{cursor:pointer;transition:.2s}
+.person:active{transform:scale(.97)}
+.person:hover{background:#ffffff19}
+.empty{text-align:center;padding:30px;color:#91a4be}
+</style>
+</head>
+<body>
+<header>
+ <div class="logo">YAZXCHAT</div>
+ <button class="logout" id="logout">Keluar ↗</button>
+</header>
+<main>
+ <section class="glass profile">
+  <div>
+   <h3 id="myName">Memuat...</h3>
+   <div class="muted" id="myEmail"></div>
+  </div>
+  <div class="avatar" id="myAvatar">Y</div>
+ </section>
+
+ <section class="glass search">
+  <h3>Temukan teman</h3>
+  <p class="muted">Masukkan username orang yang ingin kamu ajak chat.</p>
+  <input id="searchInput" placeholder="Cari username...">
+  <button class="action" id="searchBtn">Cari pengguna</button>
+  <div id="searchResult"></div>
+ </section>
+
+ <section class="glass chats">
+  <h3>Pesan kamu</h3>
+  <div id="chatList"><div class="empty">Memuat percakapan...</div></div>
+ </section>
+</main>
+
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import{getAuth,onAuthStateChanged,signOut}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import{
+ getFirestore,doc,getDoc,setDoc,collection,query,where,onSnapshot,serverTimestamp
+}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const app=initializeApp({
+ apiKey:"AIzaSyBCAeiPTRaC2yTR111PhZB-WI6ScMhby7g",
+ authDomain:"yazxstore-33fca.firebaseapp.com",
+ projectId:"yazxstore-33fca",
+ storageBucket:"yazxstore-33fca.firebasestorage.app",
+ messagingSenderId:"546994778643",
+ appId:"1:546994778643:web:2079d7eb82b0911efa45e6"
+});
+const auth=getAuth(app),db=getFirestore(app);
+const $=id=>document.getElementById(id);
+let me=null,unsubscribe=null;
+
+$("logout").onclick=async()=>{
+ await signOut(auth);location.replace("index.html");
+};
+
+onAuthStateChanged(auth,async user=>{
+ if(!user)return location.replace("index.html");
+ me=user;
+ const snap=await getDoc(doc(db,"users",user.uid));
+ if(!snap.exists())return;
+ const data=snap.data();
+ $("myName").textContent="@"+data.username;
+ $("myEmail").textContent=data.email;
+ $("myAvatar").textContent=data.username[0].toUpperCase();
+ loadChats();
+});
+
+$("searchBtn").onclick=searchUser;
+$("searchInput").addEventListener("keydown",e=>{
+ if(e.key==="Enter")searchUser();
+});
+
+async function searchUser(){
+ const name=$("searchInput").value.trim().toLowerCase();
+ const box=$("searchResult");
+ if(!/^[a-z0-9_]{3,20}$/.test(name)){
+ box.textContent="Masukkan username yang valid.";return;
+ }
+ box.textContent="Mencari pengguna...";
+ try{
+ const usernameSnap=await getDoc(doc(db,"usernames",name));
+ if(!usernameSnap.exists()){box.textContent="Pengguna tidak ditemukan.";return;}
+ const uid=usernameSnap.data().uid;
+ if(uid===me.uid){box.textContent="Itu akun kamu sendiri.";return;}
+ const userSnap=await getDoc(doc(db,"users",uid));
+ if(!userSnap.exists()){box.textContent="Profil tidak ditemukan.";return;}
+ const user=userSnap.data();
+ const row=document.createElement("div");
+ row.className="result";
+ const avatar=document.createElement("div");
+ avatar.className="avatar";
+ avatar.textContent=name[0].toUpperCase();
+ const label=document.createElement("div");
+ const title=document.createElement("b");
+ title.textContent="@"+user.username;
+ const small=document.createElement("div");
+ small.className="muted";small.textContent="Pengguna YazxChat";
+ label.append(title,small);
+ const btn=document.createElement("button");
+ btn.className="action";btn.textContent="Mulai chat";
+ btn.onclick=()=>startChat(uid);
+ row.append(avatar,label,btn);
+ box.replaceChildren(row);
+ }catch(e){box.textContent="Gagal mencari. Periksa koneksi atau aturan Firebase.";}
+}
+
+async function startChat(otherUid){
+ const ids=[me.uid,otherUid].sort();
+ const chatId=ids.join("_");
+ try{
+ await setDoc(doc(db,"chats",chatId),{
+  members:ids,
+  updatedAt:serverTimestamp()
+ },{merge:true});
+ location.href="chat.html?id="+encodeURIComponent(chatId);
+ }catch(e){alert("Tidak bisa membuat chat: "+e.message);}
+}
+
+function loadChats(){
+ if(unsubscribe)unsubscribe();
+ const q=query(collection(db,"chats"),where("members","array-contains",me.uid));
+ unsubscribe=onSnapshot(q,async snapshot=>{
+ const list=$("chatList");list.replaceChildren();
+ if(snapshot.empty){
+ list.innerHTML='<div class="empty">Belum ada percakapan.<br>Cari username teman untuk memulai!</div>';
+ return;
+ }
+ const items=await Promise.all(snapshot.docs.map(async d=>{
+ const other=d.data().members.find(x=>x!==me.uid);
+ const u=await getDoc(doc(db,"users",other));
+ if(!u.exists())return null;
+ return{id:d.id,user:u.data(),updated:d.data().updatedAt?.toMillis?.()||0};
+ }));
+ items.filter(Boolean).sort((a,b)=>b.updated-a.updated).forEach(item=>{
+ const row=document.createElement("div");row.className="person";
+ const avatar=document.createElement("div");avatar.className="avatar";
+ avatar.textContent=item.user.username[0].toUpperCase();
+ const info=document.createElement("div");
+ const name=document.createElement("b");name.textContent="@"+item.user.username;
+ const status=document.createElement("div");status.className="muted";status.textContent="Buka percakapan";
+ info.append(name,status);row.append(avatar,info);
+ row.onclick=()=>location.href="chat.html?id="+encodeURIComponent(item.id);
+ list.append(row);
+ });
+ },e=>{list.textContent="Gagal memuat chat: "+e.message;});
+}
+</script>
+</body>
+</html>

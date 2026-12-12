@@ -1,0 +1,179 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YazxChat - Welcome</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:Arial;background:radial-gradient(circle at top,#193c70,#080e1d 65%);color:white;display:grid;place-items:center;overflow-x:hidden}
+body:before,body:after{content:"";position:fixed;width:250px;height:250px;border-radius:50%;filter:blur(90px);background:#168cff55;animation:float 8s infinite alternate}
+body:after{background:#8b5cf655;right:0;bottom:0;animation-delay:2s}
+@keyframes float{to{transform:translate(80px,60px)}}
+.glass{position:relative;width:min(420px,92%);padding:30px;border:1px solid #ffffff25;background:#ffffff0d;backdrop-filter:blur(25px);border-radius:28px;box-shadow:0 25px 80px #0008;animation:enter .7s ease}
+@keyframes enter{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:translateY(0)}}
+.logo{text-align:center;font-size:34px;font-weight:900;letter-spacing:2px;color:#8ac8ff}
+.sub{text-align:center;color:#aabbd2;margin:8px 0 25px}
+.tabs{display:flex;background:#ffffff0c;padding:5px;border-radius:15px;margin-bottom:22px}
+.tabs button{width:50%;background:none;color:#9daec6;border:0;padding:12px;border-radius:11px;cursor:pointer}
+.tabs button.active{background:#318bdb;color:white}
+input{width:100%;padding:15px;margin:8px 0;border:1px solid #ffffff20;border-radius:13px;background:#ffffff0d;color:white;outline:none}
+input:focus{border-color:#60baff;box-shadow:0 0 15px #318bdb44}
+input::placeholder{color:#91a2b9}
+.submit{width:100%;padding:15px;border:0;border-radius:14px;margin-top:14px;background:linear-gradient(100deg,#168cff,#6855e9);color:white;font-weight:bold;font-size:15px;cursor:pointer;transition:.3s}
+.submit:active{transform:scale(.96)}
+.msg{text-align:center;min-height:35px;font-size:13px;color:#8fcaff;margin-top:14px}
+.small{text-align:center;color:#8094ad;font-size:12px;margin-top:20px}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="glass">
+  <div class="logo">YAZXCHAT</div>
+  <div class="sub">Connect with everyone.</div>
+
+  <div class="tabs">
+    <button id="loginTab" class="active">Login</button>
+    <button id="regTab">Register</button>
+  </div>
+
+  <form id="loginForm">
+    <input id="loginId" placeholder="Username atau Gmail" required>
+    <input id="loginPass" type="password" placeholder="Password" required>
+    <button class="submit">MASUK SEKARANG</button>
+  </form>
+
+  <form id="regForm" class="hidden">
+    <input id="username" placeholder="Buat username" minlength="3" maxlength="20" required>
+    <input id="email" type="email" placeholder="Alamat Gmail" required>
+    <input id="password" type="password" placeholder="Password (minimal 6 karakter)" minlength="6" required>
+    <input id="confirm" type="password" placeholder="Ulangi password" required>
+    <button class="submit">BUAT AKUN</button>
+  </form>
+
+  <div id="msg" class="msg"></div>
+  <div class="small">YazxChat © 2026 · Secure Messaging</div>
+</div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+ getAuth,createUserWithEmailAndPassword,signInWithEmailAndPassword,
+ onAuthStateChanged,deleteUser
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import {
+ getFirestore,doc,setDoc,getDoc,runTransaction,serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+const firebaseConfig={
+ apiKey:"AIzaSyBCAeiPTRaC2yTR111PhZB-WI6ScMhby7g",
+ authDomain:"yazxstore-33fca.firebaseapp.com",
+ projectId:"yazxstore-33fca",
+ storageBucket:"yazxstore-33fca.firebasestorage.app",
+ messagingSenderId:"546994778643",
+ appId:"1:546994778643:web:2079d7eb82b0911efa45e6",
+ measurementId:"G-CTR92SC0L9"
+};
+
+const app=initializeApp(firebaseConfig);
+const auth=getAuth(app);
+const db=getFirestore(app);
+
+const $=id=>document.getElementById(id);
+const msg=$("msg");
+function notify(t,ok=false){msg.style.color=ok?"#64e6a0":"#ff8888";msg.textContent=t}
+function loading(btn,on,text="Memproses..."){
+ btn.disabled=on;btn.textContent=on?text:btn.dataset.original;
+}
+document.querySelectorAll(".submit").forEach(b=>b.dataset.original=b.textContent);
+
+function switchTab(register){
+ $("loginForm").classList.toggle("hidden",register);
+ $("regForm").classList.toggle("hidden",!register);
+ $("loginTab").classList.toggle("active",!register);
+ $("regTab").classList.toggle("active",register);
+ notify("");
+}
+$("loginTab").onclick=()=>switchTab(false);
+$("regTab").onclick=()=>switchTab(true);
+
+onAuthStateChanged(auth,user=>{
+ if(user) location.replace("dashboard.html");
+});
+
+$("regForm").onsubmit=async e=>{
+ e.preventDefault();
+ const btn=e.submitter;
+ const username=$("username").value.trim().toLowerCase();
+ const email=$("email").value.trim().toLowerCase();
+ const password=$("password").value;
+ const confirm=$("confirm").value;
+
+ if(!/^[a-z0-9_]{3,20}$/.test(username))
+ return notify("Username 3-20 karakter: huruf, angka, underscore.");
+ if(password!==confirm)return notify("Konfirmasi password tidak sama.");
+ if(!/^[^\s@]+@gmail\.com$/i.test(email))
+ return notify("Gunakan alamat Gmail yang valid.");
+
+ loading(btn,true);
+ let user=null;
+ try{
+   user=(await createUserWithEmailAndPassword(auth,email,password)).user;
+   await runTransaction(db,async tx=>{
+     const ref=doc(db,"usernames",username);
+     const existing=await tx.get(ref);
+     if(existing.exists())throw new Error("USERNAME_TAKEN");
+     tx.set(ref,{uid:user.uid,email,username});
+     tx.set(doc(db,"users",user.uid),{
+       uid:user.uid,username,email,
+       createdAt:serverTimestamp(),
+       online:true
+     });
+   });
+   notify("Akun berhasil dibuat! Membuka dashboard...",true);
+   setTimeout(()=>location.replace("dashboard.html"),900);
+ }catch(err){
+   if(user){
+     try{await deleteUser(user)}catch(e){}
+   }
+   notify(err.message==="USERNAME_TAKEN"?"Username sudah digunakan!":errorMessage(err));
+   loading(btn,false);
+ }
+};
+
+function errorMessage(e){
+ const c=e.code||"";
+ if(c.includes("email-already-in-use"))return "Gmail sudah digunakan!";
+ if(c.includes("weak-password"))return "Password terlalu lemah.";
+ if(c.includes("invalid-email"))return "Format Gmail tidak valid.";
+ if(c.includes("network-request-failed"))return "Periksa koneksi internet.";
+ return "Gagal membuat akun: "+(e.message||"Coba lagi.");
+}
+
+$("loginForm").onsubmit=async e=>{
+ e.preventDefault();
+ const btn=e.submitter;
+ let id=$("loginId").value.trim().toLowerCase();
+ const pass=$("loginPass").value;
+ loading(btn,true);
+ try{
+   if(!id.includes("@")){
+     const snap=await getDoc(doc(db,"usernames",id));
+     if(!snap.exists())throw new Error("USER_NOT_FOUND");
+     id=snap.data().email;
+   }
+   await signInWithEmailAndPassword(auth,id,pass);
+   notify("Login berhasil! Selamat datang.",true);
+   setTimeout(()=>location.replace("dashboard.html"),700);
+ }catch(err){
+   if(err.message==="USER_NOT_FOUND")notify("Username tidak ditemukan.");
+   else if(["auth/invalid-credential","auth/wrong-password","auth/user-not-found"].includes(err.code))
+     notify("Gmail/username atau password salah.");
+   else notify(errorMessage(err));
+   loading(btn,false);
+ }
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YazxChat - Chat</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#091323;color:white;font-family:Arial;height:100vh;display:flex;flex-direction:column}
+header{padding:16px;background:#ffffff0c;border-bottom:1px solid #ffffff18;display:flex;align-items:center;gap:13px}
+.back{border:0;background:#ffffff12;padding:10px;border-radius:12px;color:white}
+.avatar{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#168cff,#8658ec);display:grid;place-items:center;font-weight:bold}
+.muted{font-size:12px;color:#a1b4cc;margin-top:4px}
+#messages{flex:1;overflow-y:auto;padding:17px;display:flex;flex-direction:column;gap:12px}
+.bubble{max-width:82%;padding:12px 15px;background:#ffffff12;border:1px solid #ffffff14;border-radius:17px 17px 17px 4px;overflow-wrap:anywhere;animation:pop .2s}
+.mine{align-self:flex-end;background:linear-gradient(130deg,#126bc4,#5553c9);border-radius:17px 17px 4px 17px}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.time{font-size:10px;color:#c3d1e5;text-align:right;margin-top:6px}
+.bubble img,.bubble video{max-width:100%;border-radius:10px;display:block}
+.bubble audio{max-width:100%;width:220px}
+footer{padding:12px;background:#111f34;border-top:1px solid #ffffff15;display:flex;align-items:center;gap:8px}
+#text{flex:1;min-width:0;padding:13px;border-radius:15px;background:#ffffff10;color:white;border:1px solid #ffffff20;outline:none}
+.btn{border:0;padding:12px;border-radius:12px;background:#207fe0;color:white;font-size:17px}
+.attach{background:#ffffff15}
+#messages .empty{text-align:center;color:#91a5c0;margin:auto}
+</style>
+</head>
+<body>
+<header>
+ <button class="back" onclick="location.href='dashboard.html'">←</button>
+ <div class="avatar" id="avatar">Y</div>
+ <div><b id="friend">Memuat...</b><div class="muted">YazxChat</div></div>
+</header>
+<div id="messages"><div class="empty">Memuat pesan...</div></div>
+<footer>
+ <input id="image" type="file" accept="image/*" hidden>
+ <input id="video" type="file" accept="video/*" hidden>
+ <button class="btn attach" id="imageBtn">▧</button>
+ <button class="btn attach" id="videoBtn">▹</button>
+ <button class="btn attach" id="voiceBtn">🎙</button>
+ <input id="text" placeholder="Tulis pesan..." autocomplete="off">
+ <button class="btn" id="send">➤</button>
+</footer>
+
+<script type="module">
+import{initializeApp}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import{getAuth,onAuthStateChanged}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import{
+ getFirestore,doc,getDoc,collection,addDoc,onSnapshot,
+ query,orderBy,serverTimestamp,updateDoc
+}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import{
+ getStorage,ref,uploadBytesResumable,getDownloadURL
+}from"https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js";
+
+const app=initializeApp({
+ apiKey:"AIzaSyBCAeiPTRaC2yTR111PhZB-WI6ScMhby7g",
+ authDomain:"yazxstore-33fca.firebaseapp.com",
+ projectId:"yazxstore-33fca",
+ storageBucket:"yazxstore-33fca.firebasestorage.app",
+ messagingSenderId:"546994778643",
+ appId:"1:546994778643:web:2079d7eb82b0911efa45e6"
+});
+const auth=getAuth(app),db=getFirestore(app),storage=getStorage(app);
+const $=id=>document.getElementById(id);
+const chatId=new URLSearchParams(location.search).get("id");
+let me=null,chatRef=null,recorder=null,chunks=[],busy=false;
+
+if(!chatId)location.replace("dashboard.html");
+
+onAuthStateChanged(auth,async user=>{
+ if(!user)return location.replace("index.html");
+ me=user;
+ try{
+ chatRef=doc(db,"chats",chatId);
+ const snap=await getDoc(chatRef);
+ if(!snap.exists()||!snap.data().members.includes(me.uid)){
+ alert("Percakapan tidak ditemukan.");return location.replace("dashboard.html");
+ }
+ const other=snap.data().members.find(x=>x!==me.uid);
+ const u=await getDoc(doc(db,"users",other));
+ if(!u.exists())return location.replace("dashboard.html");
+ $("friend").textContent="@"+u.data().username;
+ $("avatar").textContent=u.data().username[0].toUpperCase();
+ listenMessages();
+ }catch(e){alert("Gagal membuka chat: "+e.message);}
+});
+
+function listenMessages(){
+ const q=query(collection(db,"chats",chatId,"messages"),orderBy("createdAt","asc"));
+ onSnapshot(q,snapshot=>{
+ const box=$("messages");box.replaceChildren();
+ if(snapshot.empty){
+ const empty=document.createElement("div");empty.className="empty";
+ empty.textContent="Mulai percakapan sekarang!";
+ box.append(empty);
+ }
+ snapshot.forEach(d=>renderMessage(d.data()));
+ box.scrollTop=box.scrollHeight;
+ },e=>alert("Gagal memuat pesan: "+e.message));
+}
+
+function renderMessage(m){
+ const bubble=document.createElement("div");
+ bubble.className="bubble"+(m.sender===me.uid?" mine":"");
+ if(m.type==="image"){
+ const img=document.createElement("img");img.src=m.url;img.alt="Gambar";img.loading="lazy";bubble.append(img);
+ }else if(m.type==="video"){
+ const video=document.createElement("video");video.src=m.url;video.controls=true;video.playsInline=true;bubble.append(video);
+ }else if(m.type==="voice"){
+ const audio=document.createElement("audio");audio.src=m.url;audio.controls=true;bubble.append(audio);
+ }else{
+ const text=document.createElement("div");text.textContent=m.text||"";bubble.append(text);
+ }
+ const time=document.createElement("div");time.className="time";
+ time.textContent=m.createdAt?.toDate?.().toLocaleTimeString("id-ID",{hour:"2-digit",minute:"2-digit"})||"";
+ bubble.append(time);$("messages").append(bubble);
+}
+
+async function send(type,text="",url=""){
+ if(!me||busy)return;
+ busy=true;
+ try{
+ await addDoc(collection(db,"chats",chatId,"messages"),{
+ sender:me.uid,type,text,url,createdAt:serverTimestamp()
+ });
+ await updateDoc(chatRef,{lastMessage:type==="text"?text:"Mengirim "+type,updatedAt:serverTimestamp()});
+ }catch(e){alert("Pesan gagal dikirim: "+e.message);}
+ finally{busy=false;}
+}
+
+$("send").onclick=async()=>{
+ const value=$("text").value.trim();
+ if(!value)return;
+ $("text").value="";
+ await send("text",value);
+};
+$("text").onkeydown=e=>{if(e.key==="Enter")$("send").click();};
+
+$("imageBtn").onclick=()=>$("image").click();
+$("videoBtn").onclick=()=>$("video").click();
+
+async function upload(file,type){
+ if(!file||!me)return;
+ const max=type==="video"?100*1024*1024:15*1024*1024;
+ if(file.size>max)return alert("File terlalu besar. Maksimal "+(max/1024/1024)+" MB.");
+ if(type==="image"&&!file.type.startsWith("image/"))return alert("File bukan gambar.");
+ if(type==="video"&&!file.type.startsWith("video/"))return alert("File bukan video.");
+ const path=`chats/${chatId}/${me.uid}/${Date.now()}_${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`;
+ try{
+ const task=uploadBytesResumable(ref(storage,path),file);
+ task.on("state_changed",s=>{
+  $("text").placeholder="Mengupload "+Math.round(s.bytesTransferred/s.totalBytes*100)+"%...";
+ },e=>alert("Upload gagal: "+e.message),async()=>{
+  const url=await getDownloadURL(task.snapshot.ref);
+  await send(type,"",url);
+  $("text").placeholder="Tulis pesan...";
+ });
+ }catch(e){alert(e.message);}
+}
+$("image").onchange=e=>upload(e.target.files[0],"image");
+$("video").onchange=e=>upload(e.target.files[0],"video");
+
+$("voiceBtn").onclick=async()=>{
+ if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)
+ return alert("Browser tidak mendukung perekaman suara.");
+ if(recorder?.state==="recording"){
+ recorder.stop();$("voiceBtn").textContent="🎙";return;
+ }
+ try{
+ const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+ chunks=[];
+ recorder=new MediaRecorder(stream);
+ recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+ recorder.onstop=async()=>{
+  stream.getTracks().forEach(t=>t.stop());
+  const blob=new Blob(chunks,{type:recorder.mimeType||"audio/webm"});
+  const file=new File([blob],"voice-note.webm",{type:blob.type});
+  if(blob.size>15*1024*1024)return alert("Voice note terlalu besar.");
+  await upload(file,"voice");
+ };
+ recorder.start();
+ $("voiceBtn").textContent="■";
+ }catch(e){alert("Izin mikrofon diperlukan: "+e.message);}
+};
+</script>
+</body>
+</html>
